@@ -9,11 +9,13 @@ from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import entities  # noqa: F401 — register models
 from app.services.seed_data import seed_if_empty
-from app.services.workbooks import ensure_all_workbooks
+from app.services.workbooks import ensure_all_workbooks, reset_spreadsheet_tables
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    # Recreate spreadsheet tables to support multi-workbook schema migration
+    reset_spreadsheet_tables(engine)
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:

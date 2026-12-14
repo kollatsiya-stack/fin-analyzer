@@ -296,17 +296,21 @@ class AiSignal(Base):
 
 
 class SpreadsheetWorkbook(Base):
-    """One workbook per section (sales/production/.../finmodel).
+    """Unlimited workbooks per section (entity).
 
-    Sheets are stored as child rows; each sheet.payload_json is a FortuneSheet
-    sheet object (celldata with v/m/f formulas, config, calcChain, etc.).
+    One book per section may be flagged is_system (seeded/rebuildable from engines).
+    Users can add any number of additional books in the same section.
     """
 
     __tablename__ = "spreadsheet_workbooks"
+    __table_args__ = (UniqueConstraint("entity", "slug", name="uq_workbook_entity_slug"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    entity: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    entity: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False, default="main")
     name: Mapped[str] = mapped_column(String(256), nullable=False)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
     locale: Mapped[str] = mapped_column(String(16), default="ru")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -315,6 +319,12 @@ class SpreadsheetWorkbook(Base):
         back_populates="workbook",
         cascade="all, delete-orphan",
         order_by="SpreadsheetSheet.order_index",
+    )
+    cross_refs: Mapped[list["SpreadsheetCrossRef"]] = relationship(
+        "SpreadsheetCrossRef",
+        back_populates="target_workbook",
+        cascade="all, delete-orphan",
+        foreign_keys="SpreadsheetCrossRef.target_workbook_id",
     )
 
 
@@ -335,3 +345,34 @@ class SpreadsheetSheet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     workbook: Mapped[SpreadsheetWorkbook] = relationship("SpreadsheetWorkbook", back_populates="sheets")
+
+
+class SpreadsheetCrossRef(Base):
+    """Cell in target workbook that references a cell in a source workbook.
+
+    Formula form stored in cell: =EXTREF(source_workbook_id,"SheetName","A1")
+    """
+
+    __tablename__ = "spreadsheet_cross_refs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    target_workbook_id: Mapped[int] = mapped_column(
+        ForeignKey("spreadsheet_workbooks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    target_sheet_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_row: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_col: Mapped[int] = mapped_column(Integer, nullable=False)
+    source_workbook_id: Mapped[int] = mapped_column(
+        ForeignKey("spreadsheet_workbooks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_sheet: Mapped[str] = mapped_column(String(128), nullable=False)  # name or key
+    source_cell: Mapped[str] = mapped_column(String(32), nullable=False)  # A1
+    formula: Mapped[str] = mapped_column(String(512), nullable=False)
+    cached_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    target_workbook: Mapped[SpreadsheetWorkbook] = relationship(
+        "SpreadsheetWorkbook",
+        back_populates="cross_refs",
+        foreign_keys=[target_workbook_id],
+    )

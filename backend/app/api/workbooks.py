@@ -4,15 +4,23 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.models.entities import SpreadsheetWorkbook
 from app.services.workbooks import (
     ENTITY_TITLES,
+    create_workbook,
+    delete_workbook,
     ensure_all_workbooks,
     ensure_workbook,
-    save_fortune_sheets,
+    get_workbook_by_id,
+    list_all_workbook_summaries,
+    list_workbooks_for_entity,
+    rename_workbook,
+    resolve_extref,
+    refresh_extrefs_in_workbook,
+    save_fortune_sheets_by_id,
+    sheet_preview,
     workbook_to_fortune,
 )
 
@@ -24,6 +32,15 @@ class WorkbookSaveIn(BaseModel):
     name: Optional[str] = None
 
 
+class WorkbookCreateIn(BaseModel):
+    entity: str
+    name: str = "Новая книга"
+
+
+class WorkbookRenameIn(BaseModel):
+    name: str
+
+
 class RebuildIn(BaseModel):
     period_from: str = "2025-01"
     period_to: str = "2025-06"
@@ -31,74 +48,149 @@ class RebuildIn(BaseModel):
     keep_user_sheets: bool = True
 
 
+class ResolveRefIn(BaseModel):
+    source_workbook_id: int
+    sheet: str
+    cell: str
+
+
 @router.get("")
-def list_workbooks(db: Session = Depends(get_db)):
+def list_workbooks(entity: str | None = None, db: Session = Depends(get_db)):
     ensure_all_workbooks(db)
-    rows = db.query(SpreadsheetWorkbook).order_by(SpreadsheetWorkbook.id).all()
-    return [
-        {
-            "id": r.id,
-            "entity": r.entity,
-            "name": r.name,
-            "updated_at": r.updated_at.isoformat() if r.updated_at else None,
-            "sheet_count": len(r.sheets),
-        }
-        for r in rows
-    ]
+    if entity:
+        if entity not in ENTITY_TITLES:
+            raise HTTPException(404, f"Неизвестный раздел: {entity}")
+        rows = list_workbooks_for_entity(db, entity)
+        return [
+            {
+                "id": r.id,
+                "entity": r.entity,
+                "slug": r.slug,
+                "name": r.name,
+                "is_system": r.is_system,
+                "sort_order": r.sort_order,
+                "updated_at": r.updated_at.isoformat() if r.updated_at else None,
+                "sheet_count": len(r.sheets),
+                "sheets": [{"sheet_key": s.sheet_key, "name": s.name} for s in r.sheets],
+            }
+            for r in rows
+        ]
+    return list_all_workbook_summaries(db)
 
 
-@router.get("/{entity}")
-def get_workbook(entity: str, db: Session = Depends(get_db)):
-    if entity not in ENTITY_TITLES:
-        raise HTTPException(404, f"Неизвестный раздел: {entity}")
-    wb = ensure_workbook(db, entity)
-    wb = (
-        db.query(SpreadsheetWorkbook)
-        .options(joinedload(SpreadsheetWorkbook.sheets))
-        .filter(SpreadsheetWorkbook.id == wb.id)
-        .one()
-    )
+@router.get("/catalog")
+def catalog(db: Session = Depends(get_db)):
+    """All workbooks across sections — for the cross-workbook data picker."""
+    ensure_all_workbooks(db)
+    return {"entities": ENTITY_TITLES, "workbooks": list_all_workbook_summaries(db)}
+
+
+@router.post("")
+def create(payload: WorkbookCreateIn, db: Session = Depends(get_db)):
+    if payload.entity not in ENTITY_TITLES:
+        raise HTTPException(404, f"Неизвестный раздел: {payload.entity}")
+    try:
+        wb = create_workbook(db, payload.entity, payload.name)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return workbook_to_fortune(wb)
 
 
-@router.put("/{entity}")
-def save_workbook(entity: str, payload: WorkbookSaveIn, db: Session = Depends(get_db)):
-    if entity not in ENTITY_TITLES:
-        raise HTTPException(404, f"Неизвестный раздел: {entity}")
+@router.get("/id/{workbook_id}")
+def get_by_id(workbook_id: int, db: Session = Depends(get_db)):
+    wb = get_workbook_by_id(db, workbook_id)
+    if not wb:
+        raise HTTPException(404, "Книга не найдена")
+    return workbook_to_fortune(wb)
+
+
+@router.put("/id/{workbook_id}")
+def save_by_id(workbook_id: int, payload: WorkbookSaveIn, db: Session = Depends(get_db)):
     if not payload.sheets:
         raise HTTPException(400, "Нужен массив sheets (FortuneSheet)")
-    wb = save_fortune_sheets(db, entity, payload.sheets)
-    if payload.name:
-        wb.name = payload.name
-        db.commit()
-    wb = (
-        db.query(SpreadsheetWorkbook)
-        .options(joinedload(SpreadsheetWorkbook.sheets))
-        .filter(SpreadsheetWorkbook.id == wb.id)
-        .one()
-    )
+    try:
+        wb = save_fortune_sheets_by_id(db, workbook_id, payload.sheets, payload.name)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
     return workbook_to_fortune(wb)
 
 
-@router.post("/{entity}/rebuild")
-def rebuild_workbook(entity: str, payload: RebuildIn | None = None, db: Session = Depends(get_db)):
-    """Rebuild system sheets from operational data / finmodel engine; optionally keep user sheets."""
-    if entity not in ENTITY_TITLES:
-        raise HTTPException(404, f"Неизвестный раздел: {entity}")
+@router.patch("/id/{workbook_id}")
+def rename(workbook_id: int, payload: WorkbookRenameIn, db: Session = Depends(get_db)):
+    try:
+        wb = rename_workbook(db, workbook_id, payload.name)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return workbook_to_fortune(wb)
+
+
+@router.delete("/id/{workbook_id}")
+def remove(workbook_id: int, db: Session = Depends(get_db)):
+    try:
+        delete_workbook(db, workbook_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/id/{workbook_id}/rebuild")
+def rebuild(workbook_id: int, payload: RebuildIn | None = None, db: Session = Depends(get_db)):
+    wb = get_workbook_by_id(db, workbook_id)
+    if not wb:
+        raise HTTPException(404, "Книга не найдена")
+    if not wb.is_system:
+        raise HTTPException(400, "Пересборка из БД доступна только для системной книги раздела")
     opts = payload or RebuildIn()
     wb = ensure_workbook(
         db,
-        entity,
+        wb.entity,
         force_rebuild=True,
         keep_user_sheets=opts.keep_user_sheets,
         period_from=opts.period_from,
         period_to=opts.period_to,
         scenario=opts.scenario,
+        workbook_id=workbook_id,
     )
-    wb = (
-        db.query(SpreadsheetWorkbook)
-        .options(joinedload(SpreadsheetWorkbook.sheets))
-        .filter(SpreadsheetWorkbook.id == wb.id)
-        .one()
-    )
+    wb = get_workbook_by_id(db, wb.id)
+    return workbook_to_fortune(wb)  # type: ignore[arg-type]
+
+
+@router.post("/id/{workbook_id}/refresh-refs")
+def refresh_refs(workbook_id: int, db: Session = Depends(get_db)):
+    wb = get_workbook_by_id(db, workbook_id)
+    if not wb:
+        raise HTTPException(404, "Книга не найдена")
+    wb = refresh_extrefs_in_workbook(db, wb)
     return workbook_to_fortune(wb)
+
+
+@router.post("/resolve-ref")
+def resolve_ref(payload: ResolveRefIn, db: Session = Depends(get_db)):
+    try:
+        return resolve_extref(db, payload.source_workbook_id, payload.sheet, payload.cell)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/id/{workbook_id}/preview")
+def preview(workbook_id: int, sheet: str, db: Session = Depends(get_db)):
+    try:
+        return sheet_preview(db, workbook_id, sheet)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+# ─── Backward-compatible section shortcuts (system book) ─────────────────────
+
+
+@router.get("/{entity}")
+def get_section_default(entity: str, db: Session = Depends(get_db)):
+    if entity in {"catalog", "id"} or entity.isdigit():
+        raise HTTPException(404)
+    if entity not in ENTITY_TITLES:
+        raise HTTPException(404, f"Неизвестный раздел: {entity}")
+    wb = ensure_workbook(db, entity)
+    wb = get_workbook_by_id(db, wb.id)
+    return workbook_to_fortune(wb)  # type: ignore[arg-type]

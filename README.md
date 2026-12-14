@@ -105,25 +105,22 @@ frontend/src/         # React pages + AG Grid
 
 ## Excel-книги по разделам
 
-Каждый раздел (финмодель + источники данных) открывается как **книга Excel** на FortuneSheet:
+Каждый раздел — **набор книг Excel** (FortuneSheet):
 
-- несколько листов / вкладок, добавление (`+` / кнопка «Лист»), переименование и удаление (ПКМ по ярлыку);
-- строка формул и ячейки с `=SUM()`, `=A1*B1`, cross-sheet ссылки;
-- toolbar (форматирование и пр.).
+- неограниченно книг: «+ Добавить книгу», переименовать, удалить (системную нельзя);
+- внутри книги — листы, формулы, toolbar;
+- кросс-ссылки: «Ссылка на книгу» → `=EXTREF(workbook_id,"Лист","A1")`.
 
-### Как хранятся листы и формулы
+### Хранение
 
-Таблицы БД:
+- `spreadsheet_workbooks` — много книг на `entity` (`slug`, `is_system`, `sort_order`);
+- `spreadsheet_sheets.payload_json` — FortuneSheet (`celldata[].v.f`);
+- `spreadsheet_cross_refs` — индекс EXTREF + `cached_value`.
 
-- `spreadsheet_workbooks` — одна книга на `entity` (`sales`…`finmodel`);
-- `spreadsheet_sheets` — листы книги: `sheet_key`, `name`, `order_index`, `is_system`, **`payload_json`**.
-
-`payload_json` — нативный объект листа FortuneSheet: `celldata[{ r, c, v: { v, m, f, lo, bg… } }]`, `config` (в т.ч. `colReadOnly` для системного ядра), `calcChain` и др. Формулы живут в `v.f` (например `"=SUM(B2:B20)"`).
-
-API: `GET/PUT /api/workbooks/{entity}`, `POST /api/workbooks/{entity}/rebuild` (системные листы из операционных данных / движка; пользовательские листы сохраняются).
+API: `GET /api/workbooks?entity=…`, `POST /api/workbooks`, `GET/PUT/PATCH/DELETE /api/workbooks/id/{id}`, `…/rebuild`, `…/refresh-refs`, `POST /resolve-ref`, `GET /catalog`.
 
 ## Решения по реализации
 
-- **Spreadsheet:** FortuneSheet (open-source Excel-like) вместо AG Grid для разделов данных и финмодели.
-- **Схема:** NSI + операционные таблицы + `custom_field_*` + workbook/sheet JSON payload.
-- **LLM:** единый OpenAI-compatible adapter; при `LLM_ENABLED=false` или ошибке сети — эвристики маппинга и чата.
+- **Spreadsheet:** FortuneSheet; multi-workbook per section + EXTREF cross-book refs.
+- **Схема:** NSI + operational tables + `custom_field_*` + workbooks/sheets/cross_refs.
+- **LLM:** OpenAI-compatible adapter + heuristic fallback.

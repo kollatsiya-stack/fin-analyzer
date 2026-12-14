@@ -131,15 +131,29 @@ export const api = {
     })
   },
 
-  listWorkbooks: () => req<WorkbookListItem[]>('/api/workbooks'),
-  getWorkbook: (entity: string) => req<WorkbookPayload>(`/api/workbooks/${entity}`),
-  saveWorkbook: (entity: string, body: { sheets: object[]; name?: string }) =>
-    req<WorkbookPayload>(`/api/workbooks/${entity}`, {
+  listWorkbooks: (entity?: string) =>
+    req<WorkbookListItem[]>(`/api/workbooks${entity ? `?entity=${entity}` : ''}`),
+  workbookCatalog: () =>
+    req<{ entities: Record<string, string>; workbooks: WorkbookListItem[] }>('/api/workbooks/catalog'),
+  getWorkbookById: (id: number) => req<WorkbookPayload>(`/api/workbooks/id/${id}`),
+  createWorkbook: (entity: string, name: string) =>
+    req<WorkbookPayload>('/api/workbooks', {
+      method: 'POST',
+      body: JSON.stringify({ entity, name }),
+    }),
+  saveWorkbookById: (id: number, body: { sheets: object[]; name?: string }) =>
+    req<WorkbookPayload>(`/api/workbooks/id/${id}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
-  rebuildWorkbook: (
-    entity: string,
+  renameWorkbook: (id: number, name: string) =>
+    req<WorkbookPayload>(`/api/workbooks/id/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  deleteWorkbook: (id: number) => req(`/api/workbooks/id/${id}`, { method: 'DELETE' }),
+  rebuildWorkbookById: (
+    id: number,
     body?: {
       period_from?: string
       period_to?: string
@@ -147,10 +161,19 @@ export const api = {
       keep_user_sheets?: boolean
     },
   ) =>
-    req<WorkbookPayload>(`/api/workbooks/${entity}/rebuild`, {
+    req<WorkbookPayload>(`/api/workbooks/id/${id}/rebuild`, {
       method: 'POST',
       body: JSON.stringify(body ?? {}),
     }),
+  refreshWorkbookRefs: (id: number) =>
+    req<WorkbookPayload>(`/api/workbooks/id/${id}/refresh-refs`, { method: 'POST' }),
+  resolveRef: (source_workbook_id: number, sheet: string, cell: string) =>
+    req<ResolvedRef>('/api/workbooks/resolve-ref', {
+      method: 'POST',
+      body: JSON.stringify({ source_workbook_id, sheet, cell }),
+    }),
+  previewSheet: (id: number, sheet: string) =>
+    req<SheetPreview>(`/api/workbooks/id/${id}/preview?sheet=${encodeURIComponent(sheet)}`),
 }
 
 export type RecordRow = Record<string, unknown> & { id: number; custom_fields?: Record<string, unknown> }
@@ -236,14 +259,21 @@ export type MappingSuggest = {
 export type WorkbookListItem = {
   id: number
   entity: string
+  slug?: string
   name: string
+  is_system?: boolean
+  sort_order?: number
   updated_at?: string
   sheet_count: number
+  sheets?: { sheet_key: string; name: string }[]
 }
 export type WorkbookPayload = {
   id: number
   entity: string
+  slug?: string
   name: string
+  is_system?: boolean
+  sort_order?: number
   locale: string
   updated_at?: string
   sheets: Record<string, unknown>[]
@@ -254,4 +284,31 @@ export type WorkbookPayload = {
     is_system: boolean
     status: number
   }[]
+  cross_refs?: {
+    id: number
+    source_workbook_id: number
+    source_sheet: string
+    source_cell: string
+    formula: string
+    cached_value?: string
+  }[]
+}
+export type ResolvedRef = {
+  source_workbook_id: number
+  source_workbook_name?: string
+  source_entity?: string
+  sheet: string
+  cell: string
+  value: unknown
+  formula: string
+}
+export type SheetPreview = {
+  workbook_id: number
+  workbook_name: string
+  sheet: string
+  sheet_key: string
+  rows: number
+  cols: number
+  grid: (string | number | null)[][]
+  headers: string[]
 }
