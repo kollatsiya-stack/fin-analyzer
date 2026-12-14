@@ -463,7 +463,10 @@ def seed_all(db: Session) -> None:
 
     db.commit()
     generate_heuristic_signals(db)
-    print("Seed complete: NSI, plans, warehouse, services, bank, signals.")
+    from app.services.workbooks import ensure_all_workbooks
+
+    ensure_all_workbooks(db)
+    print("Seed complete: NSI, plans, warehouse, services, bank, signals, Excel workbooks.")
 
 
 if __name__ == "__main__":

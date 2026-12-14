@@ -63,3 +63,14 @@ body {
 .ag-theme-quartz .cell-custom {
   background: #eef7f4;
 }
+
+/* FortuneSheet fills the section pane */
+.fortune-container,
+.fortune-sheet-container,
+.fortune-sheet-main {
+  height: 100% !important;
+}
+
+.fortune-toolbar {
+  font-family: var(--font-sans) !important;
+}

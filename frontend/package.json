@@ -10,6 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fortune-sheet/core": "^1.0.4",
+    "@fortune-sheet/react": "^1.0.4",
     "ag-grid-community": "^37.0.0",
     "ag-grid-react": "^37.0.0",
     "lucide-react": "^1.91.0",

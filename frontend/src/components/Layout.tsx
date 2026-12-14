@@ -51,7 +51,7 @@ export function Layout() {
           ))}
         </nav>
         <div className="border-t border-white/10 px-5 py-4 text-[11px] text-[#8fa097]">
-          Системное ядро защищено · custom_fields свободны
+          Каждый раздел — книга Excel (листы + формулы)
         </div>
       </aside>
       <main className="min-w-0 flex-1 p-6 md:p-8">

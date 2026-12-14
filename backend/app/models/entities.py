@@ -290,3 +290,48 @@ class AiSignal(Base):
     source: Mapped[str] = mapped_column(String(32), default="heuristic")  # heuristic|llm
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# ─── Excel-like workbooks (FortuneSheet payload) ─────────────────────────────
+
+
+class SpreadsheetWorkbook(Base):
+    """One workbook per section (sales/production/.../finmodel).
+
+    Sheets are stored as child rows; each sheet.payload_json is a FortuneSheet
+    sheet object (celldata with v/m/f formulas, config, calcChain, etc.).
+    """
+
+    __tablename__ = "spreadsheet_workbooks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    entity: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(256), nullable=False)
+    locale: Mapped[str] = mapped_column(String(16), default="ru")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    sheets: Mapped[list["SpreadsheetSheet"]] = relationship(
+        "SpreadsheetSheet",
+        back_populates="workbook",
+        cascade="all, delete-orphan",
+        order_by="SpreadsheetSheet.order_index",
+    )
+
+
+class SpreadsheetSheet(Base):
+    __tablename__ = "spreadsheet_sheets"
+    __table_args__ = (UniqueConstraint("workbook_id", "sheet_key", name="uq_sheet_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workbook_id: Mapped[int] = mapped_column(ForeignKey("spreadsheet_workbooks.id", ondelete="CASCADE"), nullable=False)
+    sheet_key: Mapped[str] = mapped_column(String(64), nullable=False)  # FortuneSheet sheet id
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    order_index: Mapped[int] = mapped_column(Integer, default=0)
+    is_system: Mapped[bool] = mapped_column(Boolean, default=False)  # rebuilt from operational data
+    color: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    status: Mapped[int] = mapped_column(Integer, default=0)  # 1 = active tab
+    # Full FortuneSheet sheet JSON: celldata[{r,c,v:{v,m,f,...}}], config, calcChain, row, column…
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    workbook: Mapped[SpreadsheetWorkbook] = relationship("SpreadsheetWorkbook", back_populates="sheets")

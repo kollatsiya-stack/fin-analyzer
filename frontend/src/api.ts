@@ -130,6 +130,27 @@ export const api = {
       body: fd,
     })
   },
+
+  listWorkbooks: () => req<WorkbookListItem[]>('/api/workbooks'),
+  getWorkbook: (entity: string) => req<WorkbookPayload>(`/api/workbooks/${entity}`),
+  saveWorkbook: (entity: string, body: { sheets: object[]; name?: string }) =>
+    req<WorkbookPayload>(`/api/workbooks/${entity}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  rebuildWorkbook: (
+    entity: string,
+    body?: {
+      period_from?: string
+      period_to?: string
+      scenario?: string
+      keep_user_sheets?: boolean
+    },
+  ) =>
+    req<WorkbookPayload>(`/api/workbooks/${entity}/rebuild`, {
+      method: 'POST',
+      body: JSON.stringify(body ?? {}),
+    }),
 }
 
 export type RecordRow = Record<string, unknown> & { id: number; custom_fields?: Record<string, unknown> }
@@ -211,4 +232,26 @@ export type MappingSuggest = {
   confidence: Record<string, number>
   source: string
   notes: string
+}
+export type WorkbookListItem = {
+  id: number
+  entity: string
+  name: string
+  updated_at?: string
+  sheet_count: number
+}
+export type WorkbookPayload = {
+  id: number
+  entity: string
+  name: string
+  locale: string
+  updated_at?: string
+  sheets: Record<string, unknown>[]
+  sheet_meta: {
+    sheet_key: string
+    name: string
+    order_index: number
+    is_system: boolean
+    status: number
+  }[]
 }

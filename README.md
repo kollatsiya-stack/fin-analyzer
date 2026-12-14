@@ -5,7 +5,7 @@
 ## Стек
 
 - **Backend:** Python 3.11+ · FastAPI · SQLAlchemy · Pandas/OpenPyXL · SQLite (`finmodel.db`, готов к PostgreSQL)
-- **Frontend:** React · TypeScript · Vite · Tailwind CSS v4 · **AG Grid Community** (Excel-like inline edit)
+- **Frontend:** React · TypeScript · Vite · Tailwind CSS v4 · **FortuneSheet** (`@fortune-sheet/react`) — полноценные Excel-книги (листы, формулы, toolbar)
 - **LLM:** OpenAI-compatible клиент (Ollama / vLLM / LM Studio / cloud) + эвристический fallback
 
 ## Быстрый старт (1–2 команды)
@@ -77,8 +77,8 @@ DATABASE_URL=postgresql+psycopg2://user:pass@localhost:5432/finmodel
 
 | UI | API |
 |---|---|
-| `/` Финмодель (P&L, Cashflow, сырьё, ДЗ, план/факт, Excel) | `POST /api/finmodel/compute`, `GET /api/finmodel/export` |
-| `/sales` `/production` `/warehouse` `/services` `/bank` | `CRUD /api/sources/*` |
+| `/` Финмодель (книга Excel: P&L, Cashflow, сырьё, ДЗ, KPI) | `GET/PUT /api/workbooks/finmodel`, `POST .../rebuild`, `GET /api/finmodel/export` |
+| `/sales` `/production` `/warehouse` `/services` `/bank` | `GET/PUT /api/workbooks/{entity}` (+ CRUD `/api/sources/*` для импорта) |
 | `/import` Excel AI wizard | `POST /api/import/parse`, `/suggest-mapping`, `/commit` |
 | `/nsi` справочники + custom_fields | `/api/nsi/*`, `/api/custom-fields/*` |
 | `/ai` сигналы + чат | `/api/ai/signals`, `/api/ai/chat`, `/api/ai/reconcile` |
@@ -103,8 +103,27 @@ backend/scripts/seed.py
 frontend/src/         # React pages + AG Grid
 ```
 
+## Excel-книги по разделам
+
+Каждый раздел (финмодель + источники данных) открывается как **книга Excel** на FortuneSheet:
+
+- несколько листов / вкладок, добавление (`+` / кнопка «Лист»), переименование и удаление (ПКМ по ярлыку);
+- строка формул и ячейки с `=SUM()`, `=A1*B1`, cross-sheet ссылки;
+- toolbar (форматирование и пр.).
+
+### Как хранятся листы и формулы
+
+Таблицы БД:
+
+- `spreadsheet_workbooks` — одна книга на `entity` (`sales`…`finmodel`);
+- `spreadsheet_sheets` — листы книги: `sheet_key`, `name`, `order_index`, `is_system`, **`payload_json`**.
+
+`payload_json` — нативный объект листа FortuneSheet: `celldata[{ r, c, v: { v, m, f, lo, bg… } }]`, `config` (в т.ч. `colReadOnly` для системного ядра), `calcChain` и др. Формулы живут в `v.f` (например `"=SUM(B2:B20)"`).
+
+API: `GET/PUT /api/workbooks/{entity}`, `POST /api/workbooks/{entity}/rebuild` (системные листы из операционных данных / движка; пользовательские листы сохраняются).
+
 ## Решения по реализации
 
-- **Grid:** AG Grid Community — inline edit, locked/custom cell classes, anomaly row highlight.
-- **Схема:** NSI-справочники + операционные таблицы с FK; `custom_field_definitions` / `custom_field_values` как Access-подобное расширение без ломки ядра.
+- **Spreadsheet:** FortuneSheet (open-source Excel-like) вместо AG Grid для разделов данных и финмодели.
+- **Схема:** NSI + операционные таблицы + `custom_field_*` + workbook/sheet JSON payload.
 - **LLM:** единый OpenAI-compatible adapter; при `LLM_ENABLED=false` или ошибке сети — эвристики маппинга и чата.
