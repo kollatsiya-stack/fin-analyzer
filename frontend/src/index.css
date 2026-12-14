@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@import "ag-grid-community/styles/ag-grid.css";
+@import "ag-grid-community/styles/ag-theme-quartz.css";
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Literata", Georgia, serif;
+  --color-ink: #14212b;
+  --color-panel: #1c2c38;
+  --color-panel-2: #243846;
+  --color-sand: #f3efe6;
+  --color-sand-2: #e7e0d2;
+  --color-accent: #0f7a6c;
+  --color-accent-2: #c46b2b;
+  --color-danger: #b42318;
+  --color-warn: #b54708;
+}
+
+:root {
+  color: var(--color-ink);
+  background: var(--color-sand);
+  font-family: var(--font-sans);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 10% -10%, rgba(15, 122, 108, 0.12), transparent 60%),
+    radial-gradient(900px 400px at 100% 0%, rgba(196, 107, 43, 0.10), transparent 55%),
+    linear-gradient(180deg, #f7f3eb 0%, #ebe4d7 100%);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.ag-theme-quartz {
+  --ag-font-family: var(--font-sans);
+  --ag-border-color: #d9d0c0;
+  --ag-header-background-color: #efe8da;
+  --ag-odd-row-background-color: #faf7f1;
+  --ag-row-hover-color: #e8f3f0;
+  --ag-selected-row-background-color: #d7ebe6;
+  --ag-range-selection-border-color: #0f7a6c;
+}
+
+.ag-theme-quartz .cell-locked {
+  background: #efe8da !important;
+  color: #5b6570;
+}
+
+.ag-theme-quartz .cell-anomaly {
+  background: #f8d7d4 !important;
+  color: #7a1c14;
+  font-weight: 600;
+}
+
+.ag-theme-quartz .cell-custom {
+  background: #eef7f4;
+}
