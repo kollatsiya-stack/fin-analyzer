@@ -4,10 +4,11 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import ai, custom_fields, finmodel, import_xlsx, nsi, sources, workbooks
+from app.api import ai, custom_fields, etl, finmodel, import_xlsx, nsi, sources, workbooks
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.models import entities  # noqa: F401 — register models
+from app.services.etl_seed import ensure_etl_demo
 from app.services.seed_data import seed_if_empty
 from app.services.workbooks import ensure_all_workbooks, reset_spreadsheet_tables
 
@@ -21,6 +22,7 @@ async def lifespan(_: FastAPI):
     try:
         seed_if_empty(db)
         ensure_all_workbooks(db)
+        ensure_etl_demo(db)
     finally:
         db.close()
     yield
@@ -44,6 +46,7 @@ app.include_router(ai.router)
 app.include_router(finmodel.router)
 app.include_router(import_xlsx.router)
 app.include_router(workbooks.router)
+app.include_router(etl.router)
 
 
 @app.get("/api/health")
