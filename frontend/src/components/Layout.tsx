@@ -19,7 +19,7 @@ const nav = [
   { to: '/services', label: 'Казначейство', icon: Landmark },
   { to: '/bank', label: 'Банк', icon: Building2 },
   { to: '/import', label: 'Импорт Excel', icon: FileSpreadsheet },
-  { to: '/nsi', label: 'Маппинг / ETL / НСИ', icon: Database },
+  { to: '/nsi', label: 'НСИ / Маппинг', icon: Database },
   { to: '/ai', label: 'AI-сигналы', icon: MessageSquareText },
 ]
 

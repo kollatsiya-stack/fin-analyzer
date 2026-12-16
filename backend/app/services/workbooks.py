@@ -687,9 +687,6 @@ def save_fortune_sheets_by_id(db: Session, workbook_id: int, sheets: list[dict[s
     assert wb
     sync_cross_refs_from_sheets(db, wb)
     refresh_extrefs_in_workbook(db, wb)
-    from app.services.versions import snapshot_workbook
-
-    snapshot_workbook(db, workbook_id, author="user", summary="Сохранение книги")
     return get_workbook_by_id(db, workbook_id)  # type: ignore[return-value]
 
 
@@ -904,8 +901,6 @@ def ensure_all_workbooks(db: Session) -> None:
 
 def reset_spreadsheet_tables(engine) -> None:
     """Drop/recreate spreadsheet tables when migrating from single-book schema."""
-    from app.models.entities import WorkbookVersion, WorkbookViewState
-
     insp = inspect(engine)
     tables = set(insp.get_table_names())
     need = False
@@ -913,21 +908,15 @@ def reset_spreadsheet_tables(engine) -> None:
         need = True
     else:
         cols = {c["name"] for c in insp.get_columns("spreadsheet_workbooks")}
-        if "slug" not in cols or "is_system" not in cols or "content_hash" not in cols:
+        if "slug" not in cols or "is_system" not in cols:
             need = True
     if "spreadsheet_cross_refs" not in tables:
         need = True
-    if "workbook_versions" not in tables or "workbook_view_states" not in tables:
-        need = True
     if not need:
         return
-    WorkbookViewState.__table__.drop(engine, checkfirst=True)
-    WorkbookVersion.__table__.drop(engine, checkfirst=True)
     SpreadsheetCrossRef.__table__.drop(engine, checkfirst=True)
     SpreadsheetSheet.__table__.drop(engine, checkfirst=True)
     SpreadsheetWorkbook.__table__.drop(engine, checkfirst=True)
     SpreadsheetWorkbook.__table__.create(engine, checkfirst=True)
     SpreadsheetSheet.__table__.create(engine, checkfirst=True)
     SpreadsheetCrossRef.__table__.create(engine, checkfirst=True)
-    WorkbookVersion.__table__.create(engine, checkfirst=True)
-    WorkbookViewState.__table__.create(engine, checkfirst=True)

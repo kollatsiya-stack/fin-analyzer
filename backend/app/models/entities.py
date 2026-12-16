@@ -312,7 +312,6 @@ class SpreadsheetWorkbook(Base):
     is_system: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     locale: Mapped[str] = mapped_column(String(16), default="ru")
-    content_hash: Mapped[str] = mapped_column(String(64), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     sheets: Mapped[list["SpreadsheetSheet"]] = relationship(
@@ -377,69 +376,3 @@ class SpreadsheetCrossRef(Base):
         back_populates="cross_refs",
         foreign_keys=[target_workbook_id],
     )
-
-
-# ─── ETL registry (TurboHub port) ────────────────────────────────────────────
-
-
-class DataSource(Base):
-    """Unified source registry — excel/csv/gsheet/derived tables."""
-
-    __tablename__ = "data_sources"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(256), nullable=False)
-    type: Mapped[str] = mapped_column(String(32), default="excel")  # excel|csv|gsheet|derived|workbook
-    columns_json: Mapped[list[Any]] = mapped_column(JSON, default=list)
-    data_json: Mapped[list[Any]] = mapped_column(JSON, default=list)
-    origin: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
-    meta_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    content_hash: Mapped[str] = mapped_column(String(64), default="")
-    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-
-class TransformRule(Base):
-    """Named ETL transformation rule (toolId 1..8)."""
-
-    __tablename__ = "transform_rules"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    name: Mapped[str] = mapped_column(String(256), nullable=False)
-    tool_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    order_index: Mapped[int] = mapped_column(Integer, default=0)
-    config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    bindings_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-
-class WorkbookVersion(Base):
-    """Google-Sheets-like change history snapshot for a workbook."""
-
-    __tablename__ = "workbook_versions"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    workbook_id: Mapped[int] = mapped_column(ForeignKey("spreadsheet_workbooks.id", ondelete="CASCADE"), index=True)
-    version: Mapped[int] = mapped_column(Integer, nullable=False)
-    label: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
-    author: Mapped[str] = mapped_column(String(128), default="system")
-    summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    sheets_json: Mapped[list[Any]] = mapped_column(JSON, default=list)
-    content_hash: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-
-class WorkbookViewState(Base):
-    """Last-open bookmark used to detect stale upstream dependencies."""
-
-    __tablename__ = "workbook_view_states"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    workbook_id: Mapped[int] = mapped_column(
-        ForeignKey("spreadsheet_workbooks.id", ondelete="CASCADE"), unique=True, nullable=False
-    )
-    last_viewed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-    source_hashes_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
