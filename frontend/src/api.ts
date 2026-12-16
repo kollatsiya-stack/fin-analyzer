@@ -174,6 +174,34 @@ export const api = {
     }),
   previewSheet: (id: number, sheet: string) =>
     req<SheetPreview>(`/api/workbooks/id/${id}/preview?sheet=${encodeURIComponent(sheet)}`),
+  markWorkbookViewed: (id: number) =>
+    req<{ last_viewed_at: string; stale_deps: StaleDep[] }>(`/api/workbooks/id/${id}/viewed`, {
+      method: 'POST',
+    }),
+  workbookDeps: (id: number) =>
+    req<{ stale_deps: StaleDep[] }>(`/api/workbooks/id/${id}/deps`),
+  workbookVersions: (id: number) => req<WorkbookVersionInfo[]>(`/api/workbooks/id/${id}/versions`),
+  rollbackWorkbook: (id: number, version: number) =>
+    req<WorkbookPayload>(`/api/workbooks/id/${id}/versions/${version}/rollback`, { method: 'POST' }),
+  snapshotWorkbook: (id: number, label?: string) =>
+    req<{ ok: boolean; version?: number; skipped?: boolean }>(
+      `/api/workbooks/id/${id}/versions/snapshot${label ? `?label=${encodeURIComponent(label)}` : ''}`,
+      { method: 'POST' },
+    ),
+
+  etlTools: () => req<{ id: number; name: string }[]>('/api/etl/tools'),
+  etlSources: () => req<EtlSource[]>('/api/etl/sources'),
+  etlSource: (id: string) => req<EtlSource>(`/api/etl/sources/${encodeURIComponent(id)}`),
+  etlRules: () => req<EtlRule[]>('/api/etl/rules'),
+  createEtlRule: (body: object) =>
+    req<EtlRule>('/api/etl/rules', { method: 'POST', body: JSON.stringify(body) }),
+  updateEtlRule: (id: number, body: object) =>
+    req<EtlRule>(`/api/etl/rules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  toggleEtlRule: (id: number) => req<EtlRule>(`/api/etl/rules/${id}/toggle`, { method: 'POST' }),
+  deleteEtlRule: (id: number) => req(`/api/etl/rules/${id}`, { method: 'DELETE' }),
+  runEtl: (body: object) => req<EtlRunResult>('/api/etl/run', { method: 'POST', body: JSON.stringify(body) }),
+  runEtlChain: (body?: object) =>
+    req<EtlRunResult>('/api/etl/run-chain', { method: 'POST', body: JSON.stringify(body ?? {}) }),
 }
 
 export type RecordRow = Record<string, unknown> & { id: number; custom_fields?: Record<string, unknown> }
@@ -292,6 +320,74 @@ export type WorkbookPayload = {
     formula: string
     cached_value?: string
   }[]
+  stale_deps?: StaleDep[]
+}
+export type StaleDep = {
+  sheet_key: string
+  row: number
+  col: number
+  a1?: string
+  source_workbook_id: number
+  source_name: string
+  source_entity?: string
+  source_updated_at?: string
+  reason: string
+  formula: string
+  cached_value?: string
+  severity: string
+}
+export type WorkbookVersionInfo = {
+  id: number
+  workbook_id: number
+  version: number
+  label?: string
+  author: string
+  summary?: string
+  content_hash: string
+  created_at: string
+  sheet_count: number
+}
+export type EtlSource = {
+  id: string
+  sheet_db_id?: number
+  name: string
+  type: string
+  entity?: string
+  entity_title?: string
+  workbook_id: number
+  workbook_name: string
+  sheet_key: string
+  sheet_name: string
+  columns: string[]
+  row_count: number
+  origin?: string
+  meta?: Record<string, unknown>
+  content_hash: string
+  is_primary: boolean
+  updated_at?: string
+  data?: Record<string, unknown>[]
+}
+export type EtlRule = {
+  id: number
+  name: string
+  tool_id: number
+  tool_name: string
+  enabled: boolean
+  order_index: number
+  config: Record<string, unknown>
+  bindings: Record<string, unknown>
+  created_at?: string
+  updated_at?: string
+}
+export type EtlRunResult = {
+  tool_id?: number
+  tool_name?: string
+  row_count: number
+  columns: string[]
+  preview: Record<string, unknown>[]
+  data?: Record<string, unknown>[]
+  saved_source?: EtlSource
+  steps?: { rule_id: number; name: string; rows: number }[]
 }
 export type ResolvedRef = {
   source_workbook_id: number

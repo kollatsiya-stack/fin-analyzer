@@ -15,9 +15,12 @@ from app.models.entities import (
     SpreadsheetCrossRef,
     SpreadsheetSheet,
     SpreadsheetWorkbook,
+    TransformRule,
     Unit,
     Warehouse,
     WarehouseBalance,
+    WorkbookVersion,
+    WorkbookViewState,
     SalesPlan,
 )
 
@@ -38,8 +41,11 @@ __all__ = [
     "SpreadsheetCrossRef",
     "SpreadsheetSheet",
     "SpreadsheetWorkbook",
+    "TransformRule",
     "Unit",
     "Warehouse",
     "WarehouseBalance",
+    "WorkbookVersion",
+    "WorkbookViewState",
     "SalesPlan",
 ]

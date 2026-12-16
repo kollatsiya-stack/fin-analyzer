@@ -1,9 +1,9 @@
 import { Workbook, type WorkbookInstance } from '@fortune-sheet/react'
 import type { Sheet } from '@fortune-sheet/core'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link2, Plus, RefreshCw, Save, Trash2, Pencil } from 'lucide-react'
+import { History, Link2, Plus, RefreshCw, Save, Trash2, Pencil } from 'lucide-react'
 import '@fortune-sheet/react/dist/index.css'
-import { api, type WorkbookListItem, type WorkbookPayload } from '../api'
+import { api, type StaleDep, type WorkbookListItem, type WorkbookPayload, type WorkbookVersionInfo } from '../api'
 import { CrossRefPicker } from './CrossRefPicker'
 
 type Props = {
@@ -68,6 +68,9 @@ export function ExcelWorkbook({ entity, title, hint, showFinmodelControls }: Pro
   const [periodTo, setPeriodTo] = useState('2025-06')
   const [revision, setRevision] = useState(0)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [versions, setVersions] = useState<WorkbookVersionInfo[]>([])
+  const [staleDeps, setStaleDeps] = useState<StaleDep[]>([])
   const bookRef = useRef<WorkbookInstance>(null)
   const latestSheets = useRef<Sheet[]>([])
   const saveTimer = useRef<number | null>(null)
@@ -78,14 +81,53 @@ export function ExcelWorkbook({ entity, title, hint, showFinmodelControls }: Pro
     return list
   }, [entity])
 
+  const applyStaleHighlights = (data: WorkbookPayload): WorkbookPayload => {
+    const deps = data.stale_deps || []
+    setStaleDeps(deps)
+    if (!deps.length) return data
+    const bySheet = new Map<string, StaleDep[]>()
+    for (const d of deps) {
+      const arr = bySheet.get(d.sheet_key) || []
+      arr.push(d)
+      bySheet.set(d.sheet_key, arr)
+    }
+    const sheets = data.sheets.map((s) => {
+      const key = String((s as { id?: string }).id ?? '')
+      const list = bySheet.get(key) || []
+      if (!list.length) return s
+      const celldata = [...(((s as { celldata?: { r: number; c: number; v: Record<string, unknown> }[] }).celldata) || [])]
+      for (const dep of list) {
+        const idx = celldata.findIndex((c) => c.r === dep.row && c.c === dep.col)
+        const tint = dep.severity === 'critical' ? '#f8d7d4' : dep.severity === 'info' ? '#e8f0fe' : '#fff3cd'
+        if (idx >= 0) {
+          celldata[idx] = {
+            ...celldata[idx],
+            v: { ...(celldata[idx].v || {}), bg: tint },
+          }
+        } else {
+          celldata.push({
+            r: dep.row,
+            c: dep.col,
+            v: { v: dep.cached_value ?? '', m: String(dep.cached_value ?? ''), bg: tint, f: dep.formula },
+          })
+        }
+      }
+      return { ...s, celldata }
+    })
+    return { ...data, sheets }
+  }
+
   const loadBook = useCallback(async (id: number) => {
     setError('')
-    const data = await api.getWorkbookById(id)
+    const raw = await api.getWorkbookById(id)
+    const data = applyStaleHighlights(raw)
     setPayload(data)
     setActiveId(id)
     latestSheets.current = data.sheets as Sheet[]
     setDirty(false)
     setRevision((r) => r + 1)
+    const vers = await api.workbookVersions(id)
+    setVersions(vers)
   }, [])
 
   useEffect(() => {
@@ -306,6 +348,26 @@ export function ExcelWorkbook({ entity, title, hint, showFinmodelControls }: Pro
           </button>
           <button
             type="button"
+            onClick={() => setHistoryOpen((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-lg border border-[#d0c6b4] bg-white px-3 py-2 text-sm"
+          >
+            <History size={14} /> История
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              activeId &&
+              void api.markWorkbookViewed(activeId).then((r) => {
+                setStaleDeps(r.stale_deps)
+                setStatus('Отмечено просмотренным · подсветка зависимостей обновлена')
+              })
+            }
+            className="inline-flex items-center gap-2 rounded-lg border border-[#d0c6b4] bg-white px-3 py-2 text-sm"
+          >
+            Сбросить подсветку deps
+          </button>
+          <button
+            type="button"
             onClick={() => void refreshRefs()}
             className="inline-flex items-center gap-2 rounded-lg border border-[#d0c6b4] bg-white px-3 py-2 text-sm"
           >
@@ -397,6 +459,65 @@ export function ExcelWorkbook({ entity, title, hint, showFinmodelControls }: Pro
 
       {status && <div className="rounded-lg bg-[#e8f3f0] px-3 py-2 text-sm text-[#0f5c52]">{status}</div>}
       {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+
+      {staleDeps.length > 0 && (
+        <div className="rounded-xl border border-[#f0d2a8] bg-[#fff8ee] px-4 py-3 text-sm text-[#7a4a10]">
+          <div className="font-medium">
+            Зависимости от других источников ({staleDeps.length}) — ячейки подсвечены
+          </div>
+          <ul className="mt-1 max-h-28 space-y-1 overflow-auto text-xs">
+            {staleDeps.slice(0, 12).map((d, i) => (
+              <li key={`${d.sheet_key}-${d.row}-${d.col}-${i}`}>
+                {d.sheet_key} {d.a1 || `r${d.row}c${d.col}`} ← {d.source_name} ({d.reason}) · {d.formula}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {historyOpen && (
+        <div className="rounded-xl border border-[#d9d0c0] bg-white/90 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-display text-lg">История изменений</h3>
+            <button
+              type="button"
+              className="text-sm text-[var(--color-accent)]"
+              onClick={() =>
+                activeId &&
+                void api.snapshotWorkbook(activeId, 'Ручной снимок').then(() => loadBook(activeId))
+              }
+            >
+              Снимок сейчас
+            </button>
+          </div>
+          <div className="max-h-48 space-y-1 overflow-auto text-sm">
+            {versions.map((v) => (
+              <div key={v.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#f7f3eb] px-3 py-2">
+                <div>
+                  <div className="font-medium">
+                    v{v.version} · {v.label || v.summary || 'сохранение'}
+                  </div>
+                  <div className="text-xs text-[#6b776f]">
+                    {v.created_at} · {v.author} · листов {v.sheet_count}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="rounded-lg bg-[var(--color-panel)] px-3 py-1 text-xs text-white"
+                  onClick={() =>
+                    activeId &&
+                    window.confirm(`Откатить к версии ${v.version}?`) &&
+                    void api.rollbackWorkbook(activeId, v.version).then(() => loadBook(activeId))
+                  }
+                >
+                  Откатить
+                </button>
+              </div>
+            ))}
+            {!versions.length && <div className="text-[#6b776f]">Пока нет версий — сохраните книгу</div>}
+          </div>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-hidden rounded-xl border border-[#d9d0c0] bg-white shadow-sm">
         {fortuneData ? (
